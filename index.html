@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Blockchain Password Vault (Demo)</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Arial, sans-serif;
+            background: linear-gradient(135deg, #e0e7ff 0%, #f4f4f4 100%);
+            margin: 0;
+            padding: 0;
+            min-height: 100vh;
+        }
+        .container {
+            max-width: 420px;
+            margin: 48px auto;
+            background: #fff;
+            padding: 32px 28px 24px 28px;
+            border-radius: 18px;
+            box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.15);
+            border: 1px solid #e3e3e3;
+        }
+        h2 {
+            text-align: center;
+            color: #2d3a5a;
+            margin-bottom: 18px;
+            letter-spacing: 1px;
+        }
+        h3 {
+            color: #3b4a6b;
+            margin-bottom: 8px;
+            font-size: 1.1rem;
+        }
+        form {
+            margin-bottom: 22px;
+        }
+        input[type="password"], input[type="text"] {
+            width: 100%;
+            padding: 10px 12px;
+            margin: 8px 0 14px 0;
+            border-radius: 6px;
+            border: 1.5px solid #bfc8e6;
+            background: #f7f9fc;
+            font-size: 1rem;
+            transition: border 0.2s;
+        }
+        input[type="password"]:focus, input[type="text"]:focus {
+            border: 1.5px solid #5b7fff;
+            outline: none;
+            background: #eef3ff;
+        }
+        button {
+            width: 100%;
+            padding: 11px 0;
+            background: linear-gradient(90deg, #5b7fff 0%, #3b4a6b 100%);
+            color: #fff;
+            border: none;
+            border-radius: 6px;
+            font-size: 1.08rem;
+            font-weight: 500;
+            letter-spacing: 0.5px;
+            cursor: pointer;
+            box-shadow: 0 2px 8px rgba(91,127,255,0.08);
+            transition: background 0.2s, box-shadow 0.2s;
+        }
+        button:hover:not(:disabled) {
+            background: linear-gradient(90deg, #3b4a6b 0%, #5b7fff 100%);
+            box-shadow: 0 4px 16px rgba(91,127,255,0.13);
+        }
+        button:disabled {
+            background: #bfc8e6;
+            color: #fff;
+            cursor: not-allowed;
+        }
+        .msg {
+            margin: 12px 0;
+            padding: 12px 14px;
+            border-radius: 6px;
+            font-size: 1rem;
+            font-weight: 500;
+            box-shadow: 0 1px 4px #e3e3e3;
+        }
+        .success {
+            background: #e6f9ed;
+            color: #1b6e3b;
+            border: 1px solid #b7e7c3;
+        }
+        .error {
+            background: #fff0f0;
+            color: #c0392b;
+            border: 1px solid #f5b7b1;
+        }
+        .info {
+            background: #eaf1ff;
+            color: #2d3a5a;
+            border: 1px solid #bfc8e6;
+        }
+        .container > div[style] {
+            font-size: 12px;
+            color: #7a7a7a;
+            margin-top: 18px;
+            background: #f7f9fc;
+            border-radius: 5px;
+            padding: 8px 10px;
+        }
+        @media (max-width: 500px) {
+            .container {
+                max-width: 98vw;
+                padding: 16px 4vw 12px 4vw;
+            }
+            h2 { font-size: 1.3rem; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h2>Blockchain Password Vault</h2>
+        <div id="walletStatus" class="msg info">Connecting to MetaMask...</div>
+        <div id="walletAddressDisplay" style="display:none; font-size:13px; color:#3b4a6b; margin-bottom:10px; word-break:break-all;"></div>
+        <form id="registerForm">
+            <h3>Register</h3>
+            <input type="password" id="regPassword" placeholder="Enter password" required>
+            <button type="submit">Register</button>
+        </form>
+        <form id="loginForm">
+            <h3>Login</h3>
+            <input type="password" id="loginPassword" placeholder="Enter password" required>
+            <button type="submit">Login</button>
+        </form>
+        <div id="resultMsg"></div>
+        <div style="font-size: 12px; color: #888; margin-top: 16px;">
+            <b>Note:</b> Passwords are never stored. Only their hashes are saved on the blockchain.<br>
+            Hashes are public but cannot be reversed to reveal the password.
+        </div>
+    </div>
+    <script src="https://cdn.jsdelivr.net/npm/ethers@5.7.2/dist/ethers.umd.min.js"></script>
+    <script>
+        // Replace with your deployed contract address
+        const contractAddress = "YOUR_CONTRACT_ADDRESS_HERE";
+        // ABI of the PasswordVault contract
+        const contractABI = [
+            {
+                "inputs": [{"internalType": "bytes32","name": "passwordHash","type": "bytes32"}],
+                "name": "registerUser",
+                "outputs": [],
+                "stateMutability": "nonpayable",
+                "type": "function"
+            },
+            {
+                "inputs": [{"internalType": "string","name": "inputPassword","type": "string"}],
+                "name": "verifyPassword",
+                "outputs": [{"internalType": "bool","name": "success","type": "bool"}],
+                "stateMutability": "view",
+                "type": "function"
+            },
+            {
+                "inputs": [{"internalType": "address","name": "user","type": "address"}],
+                "name": "isRegistered",
+                "outputs": [{"internalType": "bool","name": "registered","type": "bool"}],
+                "stateMutability": "view",
+                "type": "function"
+            }
+        ];
+
+        let provider, signer, contract, userAddress;
+
+        async function connectWallet() {
+            if (window.ethereum) {
+                provider = new ethers.providers.Web3Provider(window.ethereum);
+                await provider.send("eth_requestAccounts", []);
+                signer = provider.getSigner();
+                userAddress = await signer.getAddress();
+                contract = new ethers.Contract(contractAddress, contractABI, signer);
+                document.getElementById('walletStatus').textContent = "Connected to MetaMask";
+                // Show wallet address in a dedicated section
+                const addrDiv = document.getElementById('walletAddressDisplay');
+                addrDiv.style.display = 'block';
+                addrDiv.innerHTML = `<b>Wallet Address:</b><br>${userAddress}`;
+            } else {
+                document.getElementById('walletStatus').textContent = "MetaMask not found. Please install MetaMask.";
+            }
+        }
+
+        // Hash password using keccak256 (same as Solidity)
+        function hashPassword(password) {
+            return ethers.utils.keccak256(ethers.utils.toUtf8Bytes(password));
+        }
+
+        // Registration
+        document.getElementById('registerForm').onsubmit = async function(e) {
+            e.preventDefault();
+            const password = document.getElementById('regPassword').value;
+            if (!password) return;
+            const hash = hashPassword(password);
+            try {
+                // Check if already registered
+                const registered = await contract.isRegistered(userAddress);
+                if (registered) {
+                    showMsg("Already registered.", "error");
+                    return;
+                }
+                const tx = await contract.registerUser(hash);
+                showMsg("Registering... Please confirm in MetaMask.", "info");
+                await tx.wait();
+                showMsg("Registration successful!", "success");
+            } catch (err) {
+                showMsg("Registration failed: " + (err.data?.message || err.message), "error");
+            }
+        };
+
+        // Login/Verification
+        document.getElementById('loginForm').onsubmit = async function(e) {
+            e.preventDefault();
+            const password = document.getElementById('loginPassword').value;
+            if (!password) return;
+            try {
+                const result = await contract.verifyPassword(password);
+                if (result) {
+                    showMsg("Login successful! Password is correct.", "success");
+                } else {
+                    showMsg("Login failed. Incorrect password.", "error");
+                }
+            } catch (err) {
+                showMsg("Login failed: " + (err.data?.message || err.message), "error");
+            }
+        };
+
+        function showMsg(msg, type) {
+            const el = document.getElementById('resultMsg');
+            el.textContent = msg;
+            el.className = "msg " + type;
+        }
+
+        window.addEventListener('load', connectWallet);
+    </script>
+</body>
+</html>
